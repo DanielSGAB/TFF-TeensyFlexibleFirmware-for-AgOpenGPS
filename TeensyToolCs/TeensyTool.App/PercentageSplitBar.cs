@@ -84,22 +84,59 @@ namespace TeensyTool.App
             int barLeft = 0;
             int barWidth = Width;
 
+            // CAUGHT ON REVIEW: this control's Enabled property, set by
+            // MainForm when Single+IMU is selected, had NO visual
+            // effect at all before this — a self-drawn UserControl's
+            // OnPaint() runs identically regardless of Enabled unless
+            // it explicitly checks it, unlike a standard WinForms
+            // control (Button, TextBox) which grays itself
+            // automatically. Explicit fallback colors added here so
+            // "grayed out" is actually visible, not silent.
+            Color fillColor  = Enabled ? Color.MediumSeaGreen : Color.Gainsboro;
+            Color trackColor = Enabled ? Color.Gainsboro       : Color.WhiteSmoke;
+            Brush textBrush  = Enabled ? Brushes.Black          : Brushes.Gray;
+
             // Bakgrundsspåret — en ljusgrå, tom rektangel som
             // representerar HELA skalan (0-100%).
-            using (var trackBrush = new SolidBrush(Color.Gainsboro))
+            using (var trackBrush = new SolidBrush(trackColor))
             {
                 g.FillRectangle(trackBrush, barLeft, barTop, barWidth, barHeight);
             }
 
-            // Den fyllda delen — hur långt in mot "Dual" (höger sida)
-            // blandningen befinner sig just nu. Medvetet EN enda,
-            // neutral grön ton hela vägen — INTE en färg som byter
-            // (gul/röd) beroende på var på skalan vi är, eftersom
-            // inget läge är "fel" eller "sämre" än ett annat.
-            int fillWidth = (int)(barWidth * (_dualPercent / 100.0));
-            using (var fillBrush = new SolidBrush(Color.MediumSeaGreen))
+            // Fyllningen växer FRÅN MITTEN (50/50, balanserat) ut mot
+            // respektive ände — samma konvention som AGO:s egen
+            // styrvinkel-bar (rakt fram = bara ett streck i mitten,
+            // fyllning växer åt det håll ratten faktiskt vrids). Bytt
+            // från den tidigare vänster-till-höger-fyllningen (0% =
+            // tom, 100% = helt fylld) efter direkt jämförelse med den
+            // redan etablerade AGO-konventionen — en avvikelse från
+            // balans ska synas direkt som TILLVÄXT från mitten, inte
+            // som "hur långt in från vänster kanten fyllningen råkar
+            // nå", vilket krävde en mental omräkning för att tolka.
+            //
+            // Medvetet EN enda, neutral grön ton hela vägen, oavsett
+            // åt vilket håll fyllningen växer — INTE en färg som byter
+            // (gul/röd) beroende på riktning, eftersom inget läge är
+            // "fel" eller "sämre" än ett annat.
+            int centerX = barWidth / 2;
+            float offset = (_dualPercent - 50) / 50.0f * (barWidth / 2.0f);
+            using (var fillBrush = new SolidBrush(fillColor))
             {
-                g.FillRectangle(fillBrush, barLeft, barTop, fillWidth, barHeight);
+                if (offset >= 0)
+                    g.FillRectangle(fillBrush, centerX, barTop, (int)offset, barHeight);
+                else
+                    g.FillRectangle(fillBrush, centerX + (int)offset, barTop, -(int)offset, barHeight);
+            }
+
+            // Centermarkeringen — en tunn, ALLTID synlig lodrät linje
+            // vid exakt 50/50, ritad OVANPÅ både spår och fyllning.
+            // Utan den skulle balanserat läge (ingen fyllning alls)
+            // se identiskt ut med ett helt tomt spår — precis den
+            // otydlighet AGO:s egen bar undviker med sitt "streck vid
+            // rakt fram".
+            using (var centerPen = new Pen(Enabled ? Color.DimGray : Color.LightGray, 1.5f))
+            {
+                g.DrawLine(centerPen, centerX, barTop, centerX, barTop + barHeight);
             }
 
             // Levande procenttal — den FAKTISKA, aktuella fördelningen,
@@ -115,7 +152,7 @@ namespace TeensyTool.App
             string splitText = $"{100 - _dualPercent}% / {_dualPercent}%";
             SizeF splitSize = g.MeasureString(splitText, Font);
             float splitX = (barWidth - splitSize.Width) / 2f;
-            g.DrawString(splitText, Font, Brushes.Black, splitX, 2);
+            g.DrawString(splitText, Font, textBrush, splitX, 2);
 
             // Ändetiketterna ("Single+IMU" / "DUAL") — fasta, ritas
             // aldrig om sin position, bara sin egen text. 2px marginal
@@ -123,9 +160,9 @@ namespace TeensyTool.App
             // texten helt mot kontrollens egen vänster-/högerkant, med
             // risk att se klämd/avskuren ut beroende på vilken
             // container kontrollen själv sitter i.
-            g.DrawString(_leftLabel, Font, Brushes.Black, 2, barTop + barHeight + 4);
+            g.DrawString(_leftLabel, Font, textBrush, 2, barTop + barHeight + 4);
             SizeF rightSize = g.MeasureString(_rightLabel, Font);
-            g.DrawString(_rightLabel, Font, Brushes.Black, barWidth - rightSize.Width - 2, barTop + barHeight + 4);
+            g.DrawString(_rightLabel, Font, textBrush, barWidth - rightSize.Width - 2, barTop + barHeight + 4);
 
             // De separata "100%"-referensmarkeringarna togs bort — när
             // baren ändå visar de LEVANDE procenttalen ovan blir en

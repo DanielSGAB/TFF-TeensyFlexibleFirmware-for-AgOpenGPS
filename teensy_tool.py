@@ -1,9 +1,9 @@
 """
-Teensy Tool  —  v0.3.18
+Teensy Tool  —  v0.3.24
 ====================
 (Renamed from UM982 Fallback Monitor. Part of the TFF (Teensy Flexible
 Firmware) project — has its own v0.1-onward version history, separate
-from UM982 Fallback Firmware's own v0.1-v0.7 numbering. Drives TFF v0.3.18
+from UM982 Fallback Firmware's own v0.1-v0.7 numbering. Drives TFF v0.3.24
 firmware: five tabs (Receiver Configuration, IMU, Vehicle Configuration,
 Operation, Board Configuration), GNSS mode + dual-receiver-type
 selection, Motor Drive / WAS Source (including Keya CAN steering
@@ -273,6 +273,12 @@ def parse_pdiag(sentence: str) -> dict | None:
             'auto_roll_adjust': _f(61, int, 0),
             'roll_auto_deadband': _f(62, float, 0.2),
             'roll_auto_alpha':  _f(63, float, 0.0005),
+            # v0.3.22 — Last Resort. Set only when BOTH dual and IMU
+            # have failed simultaneously — see firmware's own comment
+            # on lastResortHandler() for the full reasoning. A
+            # DELIBERATE backup state, never expected to be active in
+            # normal operation.
+            'last_resort_active': _f(64, int, 0),
         }
 
 
@@ -343,7 +349,7 @@ class Monitor:
         this returns.
         """
         self.root = root
-        self.root.title("Teensy Tool  v0.3.18")
+        self.root.title("Teensy Tool  v0.3.24")
 
         # Logfile state — see _log_line()/send_logfile_toggle() near the
         # Operation tab section for the full feature. self.log_file is
@@ -400,7 +406,7 @@ class Monitor:
         # ---------------------------------------------------------------
         bar = tk.Frame(root, bg='#1f6feb', padx=12, pady=6)
         bar.pack(fill='x')
-        tk.Label(bar, text="TEENSY  TOOL  v0.3.18", bg='#1f6feb',
+        tk.Label(bar, text="TEENSY  TOOL  v0.3.24", bg='#1f6feb',
                  fg=WHITE, font=fTitle).pack(side='left')
 
         self.lbl_time = tk.Label(bar, text="--:--:--", bg='#1f6feb',
@@ -437,7 +443,23 @@ class Monitor:
                   background=[('selected', '#1f6feb')],
                   foreground=[('selected', WHITE)])
 
-        notebook = ttk.Notebook(root)
+        # Last Resort banner (v0.3.22) — packed BEFORE notebook so it
+        # sits above the tabs, visible regardless of which tab is
+        # currently selected. Hidden by default (pack_forget()); shown/
+        # hidden dynamically in _apply() based on last_resort_active.
+        # Deliberately loud (red, large font) — this means the
+        # controller is running on degraded, backup-only heading with
+        # NO roll at all, not a state anyone should miss noticing.
+        self.last_resort_banner = tk.Label(
+            root,
+            text="⚠ LAST RESORT ACTIVE — Dual AND IMU both failed. "
+                 "Roll = 0, heading from GPS motion only (needs movement). "
+                 "Fix the IMU/dual signal as soon as possible.",
+            bg='#8b0000', fg=WHITE, font=('Segoe UI', 11, 'bold'),
+            pady=8, wraplength=900, justify='center')
+        # Not packed here — _apply() packs/unpacks it as needed.
+
+        self.notebook = notebook = ttk.Notebook(root)
         notebook.pack(fill='both', expand=True)
 
         tab_receiver  = self._make_scrollable_tab(notebook, "Receiver Configuration")
@@ -453,7 +475,7 @@ class Monitor:
         # ---------------------------------------------------------------
         # Mode panel (large, top)
         # ---------------------------------------------------------------
-        mode_frame = tk.Frame(content, bg=PANEL, bd=1, relief='flat', pady=4)
+        self.mode_frame = mode_frame = tk.Frame(content, bg=PANEL, bd=1, relief='flat', pady=4)
         mode_frame.pack(fill='x', padx=10, pady=(4, 2))
 
         pct_row = tk.Frame(mode_frame, bg=PANEL)
@@ -596,7 +618,7 @@ class Monitor:
             entry.bind('<Return>', lambda e: send_fn())
             return frame
 
-        alpha_row = tk.Frame(content, bg=BG)
+        self.alpha_row = alpha_row = tk.Frame(content, bg=BG)
         alpha_row.pack(fill='x', padx=10, pady=3)
         alpha_row.columnconfigure(0, weight=1)
         alpha_row.columnconfigure(1, weight=1)
@@ -2135,6 +2157,16 @@ class Monitor:
         self._set_widget_tree_state(self.rb_imu_none, not is_single_imu)
         self._set_widget_tree_state(self.rb_gnss_single_imu, not is_no_fallback)
 
+        # Operation tab: Heading/Roll Alpha entry fields — meaningless
+        # to EDIT in Single+IMU (GnssMode==2), since firmware now
+        # forces both alphas to exactly 1.0 there regardless of what's
+        # entered. The percentage bar itself (mode_frame) is
+        # deliberately NOT grayed — it's a read-only status display,
+        # and "100% Single+IMU" is the true, informative reading in
+        # this mode, not a meaningless one. Grayed the wrong thing
+        # here on first pass — caught and corrected after review.
+        self._set_widget_tree_state(self.alpha_row, not is_single_imu)
+
         if is_single_imu and is_no_fallback:
             # Only reachable if both were set before this lock existed
             # (e.g. an old saved state) — resolve deterministically by
@@ -2517,6 +2549,20 @@ class Monitor:
         self.root.after(500, self._poll)
 
     def _apply(self, d: dict):
+        # Last Resort banner — checked first, unconditionally, every
+        # single call, so it can never lag behind or miss a state
+        # transition. pack(before=self.notebook) is required here, not
+        # a plain pack(side='top') — the notebook is already packed by
+        # the time this runs, and a later side='top' pack would stack
+        # UNDER it (pack() stacks top-side widgets in packing order),
+        # not above it as intended.
+        if d.get('last_resort_active', 0):
+            if not self.last_resort_banner.winfo_ismapped():
+                self.last_resort_banner.pack(side='top', fill='x', before=self.notebook)
+        else:
+            if self.last_resort_banner.winfo_ismapped():
+                self.last_resort_banner.pack_forget()
+
         # Set first, unconditionally — the whole point is to mark that
         # _apply() genuinely got called and started running, distinct
         # from last_rx (which _rx_thread() sets on raw packet arrival,

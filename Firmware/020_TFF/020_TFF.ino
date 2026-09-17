@@ -1,5 +1,5 @@
 /* =====================================================================
- * TFF (Teensy Flexible Firmware)  —  v0.3.20 for AgOpenGPS
+ * TFF (Teensy Flexible Firmware)  —  v0.3.23 for AgOpenGPS
  * Procedure by Daniel Nilsson, main coding by Claude AI
  * Teensy 4.1 AIO Board
  *
@@ -17,7 +17,7 @@
  *
  * PROJECT LINEAGE
  * ----------------
- * TFF v0.3.20 is built directly on top of, and reuses without modification:
+ * TFF v0.3.23 is built directly on top of, and reuses without modification:
  *
  *   UM982 Fallback Firmware v0.7 (own separate project, own version
  *   history — see that project's own files for its v0.1-v0.7 changelog)
@@ -31,7 +31,7 @@
  *              AgOpenGPS's documented 40-80ms interval for CAN
  *              steering valve messages — was previously unthrottled)
  *
- * What TFF v0.3.20 changes relative to that v0.7 base:
+ * What TFF v0.3.23 changes relative to that v0.7 base:
  *   - The UM982-specific GNSS parsing (HPR_Handler, GGAH_Handler_Raw)
  *     was moved into its own file (zzGNSS_UM982.ino) unchanged, and
  *     three new GNSS sources were added alongside it as equal
@@ -464,6 +464,74 @@
  *   locally scope a temporary variable inside
  *   loadAlphasFromEEPROM()/saveAlphasToEEPROM()), not further
  *   instances of this bug.
+ *   - v0.3.21: two Operation-tab percentage bar changes, both raised
+ *   by the person running this project after re-examining the bar's
+ *   original intended design. (1) dualPct now uses the AVERAGE of
+ *   HEADING_ALPHA and ROLL_ALPHA, not HEADING_ALPHA alone — confirmed
+ *   this had been HEADING_ALPHA-only in every version back to v0.21
+ *   (the earliest available for comparison), so this may restore an
+ *   even earlier, un-archived original design rather than being a
+ *   wholly new one; purely a reported value, never affects the real
+ *   sensor fusion. (2) ImuType==IMU_NONE now forces HEADING_ALPHA/
+ *   ROLL_ALPHA to exactly 0.0 at the end of updateAlphaControl() —
+ *   this is the more significant of the two changes: previously,
+ *   with no IMU configured at all, the actual blended heading/roll
+ *   OUTPUT (not just the bar) could incorrectly retain a small,
+ *   leftover weight from initialHeadingAlpha/initialRollAlpha if
+ *   those settings weren't explicitly reset to 0 after disabling the
+ *   IMU — a genuine correctness gap, not merely cosmetic. Placed at
+ *   the very end of the function, after the existing hold/ramp state
+ *   machine and rate-gate bookkeeping — NOT as an early return, which
+ *   an initial draft used and would have skipped that bookkeeping
+ *   entirely for IMU_NONE, leaving stale state if ImuType is ever
+ *   switched back to a real IMU later in the same session. Caught on
+ *   review before shipping.
+ *   - v0.3.22: two changes, both from a full trace of the blend/
+ *   fallback/PAOGI pipeline requested after v0.3.21. (1)
+ *   updateAutoRollAdjust() now also requires useIMU — without it, a
+ *   dead IMU (checkImuWatchdog() gives up permanently after
+ *   IMU_MAX_RETRIES) with a still-healthy dual signal would keep
+ *   nudging rollAutoCorrection against a frozen, stale roll reading
+ *   indefinitely. (2) New lastResortHandler() + a third loop()
+ *   branch — confirmed by tracing loop()'s own two existing
+ *   conditions that once useIMU goes false with no dual signal
+ *   present (an IMU was configured but has now permanently died),
+ *   NEITHER can ever be true again, so imuHandler()/BuildNmea() stop
+ *   being called for the rest of the session — very likely the root
+ *   cause of a real field report of "no roll or heading, position
+ *   still worked normally". This is a DELIBERATE LAST RESORT, not
+ *   normal operation: roll is forced to exactly 0.0 (no source exists
+ *   for it in this state) and heading is derived from an EMA-smoothed
+ *   (LAST_RESORT_HEADING_ALPHA=0.05, its own constant, faster than
+ *   COG_OFFSET_ALPHA's 0.005 since this is the only available signal
+ *   rather than a fine calibration on top of an already-good one)
+ *   course-over-ground calculation, using its own, separate position-
+ *   tracking state — deliberately NOT sharing prevLatRad/prevLonRad/
+ *   prevPosValid with the existing (and still deliberately inactive)
+ *   updateHeadingOffsetFromCOG() above, since mixing their state would
+ *   corrupt both. Explicitly excludes ImuType==IMU_NONE ("No fallback
+ *   function") — that configuration's own, intentional no-fallback
+ *   behaviour is left untouched. New PDIAG field (lastResortActive)
+ *   so Teensy Tool can make this degraded, backup-only state visually
+ *   obvious when active.
+ *   - v0.3.23: genuine build failure fixed — v0.3.22 never actually
+ *   compiled. lastResortActive was declared in zHandlers.ino, but
+ *   also used directly in 020_TFF.ino's own loop() (the two existing
+ *   branches reset it) — and 020_TFF.ino compiles FIRST
+ *   alphabetically, before zHandlers.ino, so it was undeclared from
+ *   loop()'s point of view. The review process only checked that the
+ *   variable was declared before its use INSIDE zHandlers.ino (for
+ *   lastResortHandler() itself) and missed the two other, cross-file
+ *   uses entirely — caught only by an actual compile attempt, not by
+ *   any of this project's own checks. Fixed by moving the declaration
+ *   to 020_TFF.ino instead, right next to rawDualRollValid, which
+ *   already uses this exact same working pattern (declared early,
+ *   used later in zHandlers.ino). Also: this release's zip finally
+ *   includes zNMEAParser.h/BNO08x_AOG.cpp/.h/zADS1115.cpp/.h — a
+ *   separate packaging mistake (a `cp *.ino` that silently dropped
+ *   every non-.ino source file) had already broken the v0.3.21 and
+ *   v0.3.22 zips before this fix, unrelated to the compile error
+ *   above but caught and fixed in the same round.
  *   - v0.3.2: autosteerSetup()/EthernetStart() moved back to run early
  *     in setup(), immediately after the basic pin/parser/Serial setup
  *     — restoring their original position from every version through
@@ -1205,6 +1273,15 @@ float rawDualRoll      = 0.0f;
 float rawImuRoll       = 0.0f;
 bool  rawDualRollValid = false;
 
+// lastResortActive — declared here (not in zHandlers.ino, where the
+// rest of the Last Resort state lives) because loop() below, in THIS
+// file, also resets it directly in the two existing branches, and
+// this file compiles before zHandlers.ino alphabetically. Same
+// working pattern as rawDualRollValid just above. See zHandlers.ino's
+// own comment (right where this variable would otherwise have been
+// declared) for the full Last Resort reasoning.
+bool  lastResortActive = false;
+
 const int32_t baudAOG = 115200;
 const int32_t baudGPS = 460800;  // UM982 high-speed baud
 const int32_t baudRTK = 9600;    // Xbee default
@@ -1508,6 +1585,7 @@ void TM171_resetParser();  // zIMU_TM171.ino
 void updateHeadingOffset(double hprHeading);
 double applyHeadingKalman(double rawHeadingDeg);  // wraparound-safe Kalman wrapper, see zHandlers.ino
 void imuHandler();
+void lastResortHandler();
 void BuildNmea();
 void CalculateChecksum();
 void checkImuWatchdog();
@@ -2014,6 +2092,7 @@ void loop()
     // This matches original: imuHandler() then BuildNmea() in loop()
     if (!GnssPassthrough && dualReadyGGA && dualReadyRelPos)
     {
+        lastResortActive = false;  // back to normal — see lastResortHandler()'s own comment
         imuHandler();
         BuildNmea();
         dualReadyGGA    = false;
@@ -2023,7 +2102,30 @@ void loop()
     // Fallback path: GGA arrived but no valid HPR → use BNO
     if (!GnssPassthrough && dualReadyGGA && !dualReadyRelPos && useIMU)
     {
+        lastResortActive = false;  // back to normal — see lastResortHandler()'s own comment
         imuHandler();
+        BuildNmea();
+        dualReadyGGA = false;
+    }
+
+    // Last-resort path (v0.3.22): GGA arrived, but NEITHER a valid
+    // dual signal NOR a working IMU — an IMU was configured
+    // (ImuType != IMU_NONE, excluding the deliberate "No fallback
+    // function" configuration, which already has its own, intentional
+    // no-fallback behaviour that shouldn't be overridden here) but has
+    // permanently given up (useIMU false — see checkImuWatchdog()'s
+    // own comment on why that's permanent for the rest of the
+    // session). Without this branch, NEITHER of the two conditions
+    // above can ever be true again once useIMU goes false with no
+    // dual signal present — confirmed by tracing this exact scenario,
+    // very likely the root cause of a real field report of "no roll
+    // or heading, position still worked normally". See
+    // lastResortHandler()'s own comment for the full reasoning and
+    // its safety constraints (EMA-smoothed COG heading, roll forced
+    // to 0.0).
+    if (!GnssPassthrough && dualReadyGGA && !dualReadyRelPos && !useIMU && ImuType != IMU_NONE)
+    {
+        lastResortHandler();
         BuildNmea();
         dualReadyGGA = false;
     }

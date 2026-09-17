@@ -203,6 +203,55 @@ bool   prevPosValid = false; // true after first valid GGA in fallback
 // 0.005 at 10Hz -> ~200 updates -> ~20s convergence.
 #define COG_OFFSET_ALPHA  0.005
 
+// --- Last-resort output (v0.3.22) ---
+// A DELIBERATE LAST RESORT, not normal operation — active only when
+// BOTH the dual signal AND the IMU have failed simultaneously (an IMU
+// was configured, ImuType != IMU_NONE, but useIMU has gone false —
+// see checkImuWatchdog()'s own comment on why that's PERMANENT for
+// the rest of the session). Without this, TFF sends no heading/roll
+// update at all in that combined-failure state (confirmed by tracing
+// loop()'s own two existing conditions — neither is satisfiable once
+// useIMU is false and no dual signal exists), which was very likely
+// the root cause of a real field report of "no roll or heading,
+// position still worked normally".
+//
+// Genuinely a last resort: heading is derived purely from consecutive
+// GGA position deltas (course-over-ground), which needs real motion
+// to mean anything at all, and roll has no source whatsoever in this
+// state, so it's forced to exactly 0.0 rather than left at a stale,
+// possibly wildly wrong value from before the failure.
+//
+// Own, separate position-tracking state — NOT the same
+// prevLatRad/prevLonRad/prevPosValid used by
+// updateHeadingOffsetFromCOG() above (that function calibrates a
+// live IMU's offset; this one derives the actual output heading
+// directly, a materially different, more failure-sensitive use of
+// the same underlying COG math, so mixing their state would corrupt
+// both).
+double lastResortPrevLatRad   = 0.0;
+double lastResortPrevLonRad   = 0.0;
+bool   lastResortPrevPosValid = false;
+
+// EMA-smoothed, not the raw single-reading COG value — a raw reading
+// fed straight to AGO's steering every cycle risks exactly the
+// "jockeying" instability the comment on updateHeadingOffsetFromCOG()
+// above warns about, worse here since this feeds the actual output,
+// not just a slow offset calibration.
+float  lastResortHeading      = 0.0f;
+bool   lastResortHeadingValid = false;
+const float LAST_RESORT_HEADING_ALPHA = 0.05f;  // faster than COG_OFFSET_ALPHA (0.005) — this is the only signal available at all in this state, not a fine calibration on top of an already-good one
+
+// Reported in PDIAG so Teensy Tool can make it visually obvious this
+// degraded, backup-only state is active, not normal operation.
+// Declared in 020_TFF.ino, NOT here — this variable is used in BOTH
+// files (loop() itself resets it in the other two branches), and
+// 020_TFF.ino compiles FIRST alphabetically. Declaring it here would
+// make it invisible to loop()'s own use of it — exactly the
+// compilation-order mistake this project has hit before; caught this
+// time by an actual build failure, not by the review process. Same
+// working pattern as rawDualRollValid (declared 020_TFF.ino, used
+// zHandlers.ino).
+
 // -----------------------------------------------------------------------
 // PAOGI output fields  (filled by imuHandler, used by BuildNmea)
 // -----------------------------------------------------------------------
@@ -719,6 +768,18 @@ void updateAutoRollAdjust(float rollDualDeg, float rollImuDeg)
     // genuine gap found on review, not by compiling.
     if (ImuType == IMU_NONE) { rollAutoSettleStartMs = 0; return; }
 
+    // CAUGHT ON REVIEW: if the IMU has stopped responding mid-session
+    // (checkImuWatchdog() sets useIMU=false after IMU_MAX_RETRIES
+    // failed reconnect attempts — a PERMANENT state for the rest of
+    // the session, by deliberate design), rollImuDeg here would be
+    // derived from a frozen, no-longer-updating roll value. Without
+    // this check, a healthy dual signal (solQuality==4, !hprTimeout)
+    // would keep "correcting" rollAutoCorrection against that stale
+    // reading indefinitely, corrupting it over time to chase a
+    // difference that isn't real drift — it's just the IMU no longer
+    // reporting.
+    if (!useIMU) { rollAutoSettleStartMs = 0; return; }
+
     if (solQuality != 4)
     {
         rollAutoSettleStartMs = 0;  // streak broken, reset
@@ -765,6 +826,112 @@ void updateAutoRollAdjust(float rollDualDeg, float rollImuDeg)
     // off to whatever's left of that combined bound.
     float combined = constrain(rollZeroOffset + rollAutoCorrection, -30.0f, 30.0f);
     rollAutoCorrection = combined - rollZeroOffset;
+}
+
+
+/// <summary>
+/// DELIBERATE LAST RESORT — see the block comment at
+/// lastResortActive's own declaration above for the full reasoning.
+/// Called only from loop() when BOTH the dual signal and the IMU have
+/// failed simultaneously. Sets outRoll to exactly 0.0 (no source
+/// exists for it in this state) and derives outHeading from an
+/// EMA-smoothed course-over-ground calculation using the current
+/// global latitude/longitude strings GGA_Handler() already parsed
+/// this cycle (dualReadyGGA is true, guaranteed by the loop()
+/// condition that calls this function) — same underlying azimuth math
+/// as updateHeadingOffsetFromCOG() above, but with its own, separate
+/// position-tracking state and its own, faster smoothing constant,
+/// since this feeds the actual output every cycle rather than slowly
+/// calibrating an existing offset.
+/// </summary>
+void lastResortHandler()
+{
+    lastResortActive = true;
+
+    // Parse the same global NMEA lat/lon strings GGA_Handler() already
+    // populated this cycle — identical parsing logic to the existing
+    // COG calibration call site, not reinvented differently here.
+    double latVal = atof(latitude);
+    int    latDeg = (int)(latVal / 100.0);
+    double latMin = latVal - latDeg * 100.0;
+    double latDD  = latDeg + latMin / 60.0;
+    if (latNS[0] == 'S') latDD = -latDD;
+
+    double lonVal = atof(longitude);
+    int    lonDeg = (int)(lonVal / 100.0);
+    double lonMin = lonVal - lonDeg * 100.0;
+    double lonDD  = lonDeg + lonMin / 60.0;
+    if (lonEW[0] == 'W') lonDD = -lonDD;
+
+    float speedKmh = atof(speedKnots) * 1.852f;
+
+    if (speedKmh < COG_MIN_SPEED_KMH || latDD == 0.0 || lonDD == 0.0)
+    {
+        // Too slow (or no fix) for COG to mean anything — hold the
+        // last smoothed heading if we have one, otherwise there's
+        // genuinely nothing to report yet.
+        lastResortPrevPosValid = false;
+    }
+    else
+    {
+        double latRad = latDD * (M_PI / 180.0);
+        double lonRad = lonDD * (M_PI / 180.0);
+
+        if (!lastResortPrevPosValid)
+        {
+            lastResortPrevLatRad   = latRad;
+            lastResortPrevLonRad   = lonRad;
+            lastResortPrevPosValid = true;
+        }
+        else
+        {
+            double dLat = latRad - lastResortPrevLatRad;
+            double dLon = lonRad - lastResortPrevLonRad;
+            double dist2 = dLat * dLat + dLon * dLon;
+
+            if (dist2 >= 1e-12)  // same tiny-movement guard as updateHeadingOffsetFromCOG()
+            {
+                double cosLat = cos((lastResortPrevLatRad + latRad) * 0.5);
+                double cogRad = atan2(dLon * cosLat, dLat);
+                double cogDeg = cogRad * (180.0 / M_PI);
+                if (cogDeg < 0.0)    cogDeg += 360.0;
+                if (cogDeg >= 360.0) cogDeg -= 360.0;
+
+                if (!lastResortHeadingValid)
+                {
+                    lastResortHeading      = (float)cogDeg;
+                    lastResortHeadingValid = true;
+                }
+                else
+                {
+                    // Shortest-arc EMA — same wraparound-safe pattern
+                    // used elsewhere in this file, so a heading near
+                    // 359° smoothing toward 1° moves the short way
+                    // (through 0°), not the long way around through 180°.
+                    float diff = (float)cogDeg - lastResortHeading;
+                    while (diff >  180.0f) diff -= 360.0f;
+                    while (diff < -180.0f) diff += 360.0f;
+                    lastResortHeading += LAST_RESORT_HEADING_ALPHA * diff;
+                    while (lastResortHeading >= 360.0f) lastResortHeading -= 360.0f;
+                    while (lastResortHeading <    0.0f) lastResortHeading += 360.0f;
+                }
+            }
+
+            lastResortPrevLatRad = latRad;
+            lastResortPrevLonRad = lonRad;
+        }
+    }
+
+    float outHeading = lastResortHeadingValid ? lastResortHeading : 0.0f;
+    float outRoll    = 0.0f;   // no source exists for roll in this state
+    float outPitch   = 0.0f;
+
+    rawDualRollValid = false;  // nothing trustworthy to show in the Dual/IMU roll comparison panel either
+
+    dtostrf(outHeading, 6, 2, imuHeading);
+    dtostrf(outRoll,    6, 2, imuRoll);
+    dtostrf(outPitch,   6, 2, imuPitch);
+    strcpy(imuYawRate, "0");
 }
 
 
@@ -1246,7 +1413,13 @@ void readResetCause()
 void sendDiagnostics()
 {
     const char* mode = (solQuality >= HPR_QUALITY_MIN) ? "DUAL" : "FALLBACK";
-    int dualPct = (int)((1.0f - HEADING_ALPHA) * 100.0f + 0.5f);
+    // Kombinerad viktning (heading OCH roll), inte bara heading som
+    // tidigare — beslutat efter diskussion om att baren ska landa på
+    // 100% Single+IMU när BÅDA är ren IMU, och 100% DUAL när BÅDA är
+    // ren dual, matchande den ursprungliga, avsedda designen. Rent
+    // rapporterande värde — påverkar aldrig HEADING_ALPHA/ROLL_ALPHA
+    // själva eller någon faktisk styrbeslut, bara vad som visas.
+    int dualPct = (int)((1.0f - (HEADING_ALPHA + ROLL_ALPHA) / 2.0f) * 100.0f + 0.5f);
 
     // Raw age (seconds since last successfully-parsed HPR sentence),
     // separate from the hprTimeout boolean above — added specifically
@@ -1288,7 +1461,7 @@ void sendDiagnostics()
     // here with real headroom instead, not the bare minimum that
     // happens to survive today's field count.
     snprintf(buf, sizeof(buf),
-             "$PDIAG,%s,%d,%d,%d,%d,%.2f,%.4f,%.4f,%.4f,%.4f,%d,%d,%.2f,%.1f,%.1f,%d,%d,%.1f,%.1f,%d,%.1f,%d,%d,%.2f,%.2f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.1f,%d,%.2f,%.2f,%.2f,%.2f,%d,%d,%.2f,%.2f,%d,%d,%.3f,%d,%.3f,%.4f",
+             "$PDIAG,%s,%d,%d,%d,%d,%.2f,%.4f,%.4f,%.4f,%.4f,%d,%d,%.2f,%.1f,%.1f,%d,%d,%.1f,%.1f,%d,%.1f,%d,%d,%.2f,%.2f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.1f,%d,%.2f,%.2f,%.2f,%.2f,%d,%d,%.2f,%.2f,%d,%d,%.3f,%d,%.3f,%.4f,%d",
              mode, satsMaster, satsSlave, hprSats, solQuality,
              (float)headingOffset,
              HEADING_ALPHA, ROLL_ALPHA,
@@ -1381,7 +1554,8 @@ void sendDiagnostics()
              azGetUseBno(),
              azGetUseGps(),
              azGetBeta(),
-             autoRollAdjust ? 1 : 0, rollAutoDeadband, rollAutoAlpha);
+             autoRollAdjust ? 1 : 0, rollAutoDeadband, rollAutoAlpha,
+             lastResortActive ? 1 : 0);
 
     uint8_t cs = 0;
     for (int i = 1; buf[i] != '\0'; i++) cs ^= (uint8_t)buf[i];
@@ -2141,6 +2315,28 @@ void updateAlphaControl()
     // Clamp to valid range
     HEADING_ALPHA = constrain(HEADING_ALPHA, 0.0f, 1.0f);
     ROLL_ALPHA    = constrain(ROLL_ALPHA,    0.0f, 1.0f);
+
+    // CAUGHT ON REVIEW: no IMU configured at all means there is no
+    // legitimate reason to ever blend in any IMU weight — forced to
+    // exactly 0.0 here, unconditionally, regardless of what
+    // initialHeadingAlpha/initialRollAlpha happen to be set to (e.g.
+    // left over from a previous session that DID have an IMU
+    // configured). Without this, the actual, real heading/roll OUTPUT
+    // itself could blend in a small amount of stale/meaningless data
+    // from a nonexistent IMU — not just a cosmetic bar-display issue,
+    // a genuine correctness gap in the sensor fusion output for this
+    // specific configuration. Placed HERE, at the very end — not as
+    // an early return — so all the hold/ramp state machine and rate-
+    // gate bookkeeping above still runs normally every cycle,
+    // regardless of ImuType, keeping that state consistent if ImuType
+    // is ever switched back to a real IMU later during the same
+    // session (an early return skipped that on first review, catching
+    // it before shipping — see this file's own comment history).
+    if (ImuType == IMU_NONE)
+    {
+        HEADING_ALPHA = 0.0f;
+        ROLL_ALPHA    = 0.0f;
+    }
 }
 
 

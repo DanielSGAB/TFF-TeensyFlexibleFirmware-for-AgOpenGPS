@@ -76,6 +76,7 @@ namespace TeensyTool.App
         private Label _lblImuRollLive;
         private NumericSettingControl _numRollZero;
         private CheckBox _cbAutoRollAdjust;
+        private Label _lastResortBanner;
         private Label _lblAutoRollStatus;
         private NumericSettingControl _numRollAutoDeadband;
         private NumericSettingControl _numRollAutoAlpha;
@@ -108,7 +109,7 @@ namespace TeensyTool.App
 
         public MainForm()
         {
-            Text = "TeensyTool v0.3.18 (matching TFF firmware version)";
+            Text = "TeensyTool v0.3.26 (matching TFF firmware version)";
             // 620, inte bara "precis räcker" (bredaste panelen,
             // Steering Brand, slutar på 440px) — Windows egna
             // fönsterramar och särskilt DPI-skalning (mycket vanligt
@@ -144,6 +145,31 @@ namespace TeensyTool.App
             tabs.TabPages.Add(BuildBoardConfigurationTab());
             tabs.TabPages.Add(BuildOperationTab());
             Controls.Add(tabs);
+
+            // Last Resort banner (v0.3.22) — Dock=Top, added AFTER
+            // tabs (Dock=Fill) so it lands ABOVE the tabs, visible
+            // regardless of which tab is selected. WinForms docking
+            // order is the opposite of tkinter's pack(): a later-added
+            // Dock control takes its space first, pushing an
+            // earlier-added Dock=Fill control into what's left — no
+            // "before" argument needed here, unlike Python's
+            // pack(before=...) workaround for the same visual goal.
+            // Hidden by default (Visible=false); toggled in
+            // UpdateLabels() based on data.LastResortActive.
+            _lastResortBanner = new Label
+            {
+                Text = "⚠ LAST RESORT ACTIVE — Dual AND IMU both failed. "
+                     + "Roll = 0, heading from GPS motion only (needs movement). "
+                     + "Fix the IMU/dual signal as soon as possible.",
+                Dock = DockStyle.Top,
+                BackColor = System.Drawing.Color.DarkRed,
+                ForeColor = System.Drawing.Color.White,
+                Font = new System.Drawing.Font("Segoe UI", 11F, System.Drawing.FontStyle.Bold),
+                TextAlign = System.Drawing.ContentAlignment.MiddleCenter,
+                Height = 50,
+                Visible = false
+            };
+            Controls.Add(_lastResortBanner);
 
             // Ljus, neutral flikbakgrund — WhiteSmoke var den vanligast
             // förekommande, faktiskt satta bakgrundsfärgen i hela
@@ -460,7 +486,8 @@ namespace TeensyTool.App
                 // överlappning, denna etikettens text ritades rakt
                 // genom/ovanpå varningstextens egen, ett genuint
                 // Y-räknefel, inte bara en marginalfråga.
-                Left = 20, Top = 338, Width = 420, Height = 30,
+                Left = 20, Top = 338, Width = 420, Height = 45,
+                AutoSize = false,
                 ForeColor = System.Drawing.Color.Gray
             };
             page.Controls.Add(kalmanHeader);
@@ -475,8 +502,8 @@ namespace TeensyTool.App
             // Python's own behaviour exactly (its filter_heading_var/
             // filter_roll_var are plain local tkinter variables, never
             // updated from received data either).
-            var cbFilterHeading = new CheckBox { Text = "Filter heading", Left = 20, Top = 373, Width = 150 };
-            var cbFilterRoll = new CheckBox { Text = "Filter roll", Left = 180, Top = 373, Width = 150 };
+            var cbFilterHeading = new CheckBox { Text = "Filter heading", Left = 20, Top = 388, Width = 150 };
+            var cbFilterRoll = new CheckBox { Text = "Filter roll", Left = 180, Top = 388, Width = 150 };
             cbFilterHeading.Click += (s, e) => SendCommand("SETFILTERHEADING:" + (cbFilterHeading.Checked ? "1" : "0"));
             cbFilterRoll.Click += (s, e) => SendCommand("SETFILTERROLL:" + (cbFilterRoll.Checked ? "1" : "0"));
             page.Controls.Add(cbFilterHeading);
@@ -498,7 +525,7 @@ namespace TeensyTool.App
                 // fick, för att bevara de redan snäva (5px eller 0px)
                 // avstånden mellan varje efterföljande kontroll utan
                 // att skapa NYA överlappningar längre ner i kedjan.
-                Left = 20, Top = 398, Width = 420, Height = 90,
+                Left = 20, Top = 413, Width = 420, Height = 90,
                 ForeColor = System.Drawing.Color.Gray
             };
             page.Controls.Add(kalmanWhenNote);
@@ -511,7 +538,7 @@ namespace TeensyTool.App
                        "either way. q = how fast the filter is allowed to follow a real change " +
                        "— lower is smoother but laggier during genuine turns, higher reacts " +
                        "faster but filters less. Change one number at a time.",
-                Left = 20, Top = 493, Width = 420, Height = 75,
+                Left = 20, Top = 508, Width = 420, Height = 75,
                 ForeColor = System.Drawing.Color.Gray
             };
             page.Controls.Add(kalmanTuningNote);
@@ -524,7 +551,7 @@ namespace TeensyTool.App
             // are NEVER updated after this — see KalmanTuningControl's
             // own class comment for why (no PDIAG round-trip exists
             // for these six values at all).
-            var rollKalman = new KalmanTuningControl("Roll:", 1.0, 1.0, 0.01) { Left = 20, Top = 573 };
+            var rollKalman = new KalmanTuningControl("Roll:", 1.0, 1.0, 0.01) { Left = 20, Top = 588 };
             rollKalman.ValuesSubmitted += (s, values) =>
             {
                 string mea = values.mea.ToString("0.####", CultureInfo.InvariantCulture);
@@ -534,7 +561,7 @@ namespace TeensyTool.App
             };
             page.Controls.Add(rollKalman);
 
-            var headingKalman = new KalmanTuningControl("Heading:", 1.0, 1.0, 0.01) { Left = 20, Top = 633 };
+            var headingKalman = new KalmanTuningControl("Heading:", 1.0, 1.0, 0.01) { Left = 20, Top = 648 };
             headingKalman.ValuesSubmitted += (s, values) =>
             {
                 string mea = values.mea.ToString("0.####", CultureInfo.InvariantCulture);
@@ -548,7 +575,7 @@ namespace TeensyTool.App
             {
                 Text = "⚠ mea/est/q changes require a Teensy restart (filter object is only " +
                        "built once, at boot) — the two toggles above do not.",
-                Left = 20, Top = 688, Width = 420, Height = 45,
+                Left = 20, Top = 703, Width = 420, Height = 45,
                 AutoSize = false,
                 ForeColor = System.Drawing.Color.DarkOrange
             };
@@ -564,7 +591,7 @@ namespace TeensyTool.App
         {
             var page = new TabPage("IMU") { AutoScroll = true };
 
-            var typeGroup = new GroupBox { Text = "IMU Type", Left = 20, Top = 20, Width = 400, Height = 100, Font = new System.Drawing.Font("Tahoma", 9.75F, System.Drawing.FontStyle.Regular) };
+            var typeGroup = new GroupBox { Text = "IMU Type", Left = 20, Top = 20, Width = 400, Height = 115, Font = new System.Drawing.Font("Tahoma", 9.75F, System.Drawing.FontStyle.Regular) };
             _rbImuBno08x = new RadioButton { Text = "BNO08x (I2C)", Left = 15, Top = 25, Width = 360 };
             _rbImuTm171 = new RadioButton { Text = "TM171 (UART, SYD Dynamics TransducerM)", Left = 15, Top = 50, Width = 360 };
             _rbImuNone = new RadioButton { Text = "No fallback function (dual-only, no IMU)", Left = 15, Top = 75, Width = 360 };
@@ -579,20 +606,20 @@ namespace TeensyTool.App
             var imuTypeWarning = new Label
             {
                 Text = "⚠ Requires Teensy restart to take effect (I2C/UART only init at boot)",
-                Left = 20, Top = 122, Width = 400, Height = 32,
+                Left = 20, Top = 145, Width = 400, Height = 32,
                 AutoSize = false,
                 ForeColor = System.Drawing.Color.DarkOrange
             };
             page.Controls.Add(imuTypeWarning);
 
-            var compareGroup = new GroupBox { Text = "Dual Roll vs IMU Roll (live comparison)", Left = 20, Top = 160, Width = 400, Height = 80, Font = new System.Drawing.Font("Tahoma", 9.75F, System.Drawing.FontStyle.Regular) };
+            var compareGroup = new GroupBox { Text = "Dual Roll vs IMU Roll (live comparison)", Left = 20, Top = 187, Width = 400, Height = 80, Font = new System.Drawing.Font("Tahoma", 9.75F, System.Drawing.FontStyle.Regular) };
             _lblDualRollLive = new Label { Text = "Dual Roll (HPR): --.-°", Left = 15, Top = 25, Width = 180 };
             _lblImuRollLive = new Label { Text = "IMU Roll: --.-°", Left = 200, Top = 25, Width = 180 };
             compareGroup.Controls.Add(_lblDualRollLive);
             compareGroup.Controls.Add(_lblImuRollLive);
             page.Controls.Add(compareGroup);
 
-            _numRollZero = new NumericSettingControl("IMU Roll Offset (matches IMU to Dual)", -30, 30) { Left = 20, Top = 250 };
+            _numRollZero = new NumericSettingControl("IMU Roll Offset (matches IMU to Dual)", -30, 30) { Left = 20, Top = 277 };
             _numRollZero.ValueSubmitted += (s, v) =>
                 SendCommand("SETROLLZERO:" + v.ToString("0.##", CultureInfo.InvariantCulture));
             page.Controls.Add(_numRollZero);
@@ -608,7 +635,7 @@ namespace TeensyTool.App
             // Roll Offset panel right above it still doesn't.
             var autoRollGroup = new GroupBox
             {
-                Text = "Auto Roll Adjust", Left = 20, Top = 325, Width = 420, Height = 295,
+                Text = "Auto Roll Adjust", Left = 20, Top = 352, Width = 420, Height = 325,
                 Font = new System.Drawing.Font("Tahoma", 9.75F, System.Drawing.FontStyle.Regular)
             };
             var autoRollExplain = new Label
@@ -616,28 +643,29 @@ namespace TeensyTool.App
                 Text = "Continuously nudges the roll offset above to correct for slow sensor "
                      + "drift over time — not a one-time calibration. Only active with a dual "
                      + "RTK-fixed signal.",
-                Left = 10, Top = 20, Width = 400, Height = 45,
+                Left = 10, Top = 20, Width = 400, Height = 60,
+                AutoSize = false,
                 ForeColor = System.Drawing.Color.Gray
             };
             autoRollGroup.Controls.Add(autoRollExplain);
 
-            _cbAutoRollAdjust = new CheckBox { Text = "Auto Roll Adjust", Left = 10, Top = 70, Width = 200 };
+            _cbAutoRollAdjust = new CheckBox { Text = "Auto Roll Adjust", Left = 10, Top = 85, Width = 200 };
             _cbAutoRollAdjust.Click += (s, e) =>
                 SendCommand("SETAUTOROLLADJUST:" + (_cbAutoRollAdjust.Checked ? "1" : "0"));
             autoRollGroup.Controls.Add(_cbAutoRollAdjust);
 
-            _lblAutoRollStatus = new Label { Text = "", Left = 10, Top = 95, Width = 300 };
+            _lblAutoRollStatus = new Label { Text = "", Left = 10, Top = 110, Width = 300 };
             autoRollGroup.Controls.Add(_lblAutoRollStatus);
 
             // (lo, hi) match firmware's own constrain() ranges exactly
             // (SETROLLAUTODEADBAND/SETROLLAUTOALPHA handlers,
             // zHandlers.ino).
-            _numRollAutoDeadband = new NumericSettingControl("Min angle diff to adjust [deg]", 0.02, 2.0) { Left = 10, Top = 120 };
+            _numRollAutoDeadband = new NumericSettingControl("Min angle diff to adjust [deg]", 0.02, 2.0) { Left = 10, Top = 135 };
             _numRollAutoDeadband.ValueSubmitted += (s, v) =>
                 SendCommand("SETROLLAUTODEADBAND:" + v.ToString("0.###", CultureInfo.InvariantCulture));
             autoRollGroup.Controls.Add(_numRollAutoDeadband);
 
-            _numRollAutoAlpha = new NumericSettingControl("Adjustment speed", 0.0001, 0.1) { Left = 10, Top = 190 };
+            _numRollAutoAlpha = new NumericSettingControl("Adjustment speed", 0.0001, 0.1) { Left = 10, Top = 205 };
             _numRollAutoAlpha.ValueSubmitted += (s, v) =>
                 SendCommand("SETROLLAUTOALPHA:" + v.ToString("0.####", CultureInfo.InvariantCulture));
             autoRollGroup.Controls.Add(_numRollAutoAlpha);
@@ -649,7 +677,7 @@ namespace TeensyTool.App
             var btnRollAutoLoadDefaults = new Button
             {
                 Text = "Load Defaults (fills fields only, still requires Set per row)",
-                Left = 10, Top = 260, Width = 400, Height = 28
+                Left = 10, Top = 275, Width = 400, Height = 40
             };
             btnRollAutoLoadDefaults.Click += (s, e) =>
             {
@@ -660,11 +688,11 @@ namespace TeensyTool.App
 
             page.Controls.Add(autoRollGroup);
 
-            _numImuAxis = new NumericSettingControl("Roll Axis (0=X 1=Y 2=Z)", 0, 2) { Left = 20, Top = 630 };
+            _numImuAxis = new NumericSettingControl("Roll Axis (0=X 1=Y 2=Z)", 0, 2) { Left = 20, Top = 687 };
             _numImuAxis.ValueSubmitted += (s, v) => SendCommand("SETIMUAXIS:" + ((int)v));
             page.Controls.Add(_numImuAxis);
 
-            _cbRollInvert = new CheckBox { Text = "Invert Roll", Left = 20, Top = 705, Width = 200 };
+            _cbRollInvert = new CheckBox { Text = "Invert Roll", Left = 20, Top = 762, Width = 200 };
             // Matches Python's send_roll_invert() exactly: unchecked
             // = -1 (X forward, normal mounting), checked = 1 (inverted)
             // — deliberately NOT 0/1, firmware expects a signed value.
@@ -848,7 +876,7 @@ namespace TeensyTool.App
             var btnAzLoadDefaults = new Button
             {
                 Text = "Load Defaults (fills fields only, still requires Set per row)",
-                Left = 20, Top = azY, Width = 380, Height = 30
+                Left = 20, Top = azY, Width = 420, Height = 40
             };
             btnAzLoadDefaults.Click += (s, e) =>
             {
@@ -877,10 +905,11 @@ namespace TeensyTool.App
 
             var warning = new Label
             {
-                Text = "Warning: the two slots must end up different, and at least one\n" +
-                       "must be Master or Slave — not enforced live, only validated\n" +
-                       "(and reset to AIO-default if still invalid) at next reboot.",
-                Left = 20, Top = 20, Width = 400, Height = 40,
+                Text = "Warning: the two slots must end up different, and at least one "
+                     + "must be Master or Slave — not enforced live, only validated "
+                     + "(and reset to AIO-default if still invalid) at next reboot.",
+                Left = 20, Top = 20, Width = 400, Height = 55,
+                AutoSize = false,
                 ForeColor = System.Drawing.Color.DarkOrange
             };
             page.Controls.Add(warning);
@@ -894,11 +923,11 @@ namespace TeensyTool.App
             var slot1Group = BuildSlotGroupBox(
                 "Slot 1 (Serial7)", "SETBOARDSLOT1:",
                 new[] { (0, "Master GNSS (default)"), (2, "TM171"), (1, "Slave GNSS"), (3, "Empty") },
-                left: 20, top: 65, out _rbSlot1);
+                left: 20, top: 85, out _rbSlot1);
             var slot2Group = BuildSlotGroupBox(
                 "Slot 2 (Serial2)", "SETBOARDSLOT2:",
                 new[] { (1, "Slave GNSS (default)"), (2, "TM171"), (0, "Master GNSS"), (3, "Empty") },
-                left: 220, top: 65, out _rbSlot2);
+                left: 220, top: 85, out _rbSlot2);
 
             page.Controls.Add(slot1Group);
             page.Controls.Add(slot2Group);
@@ -1031,6 +1060,12 @@ namespace TeensyTool.App
         /// </summary>
         private void UpdateLabels(PDiagData data)
         {
+            // Last Resort banner — checked first, unconditionally,
+            // every single call, matching Python's own established
+            // pattern here — never lags behind or misses a state
+            // transition.
+            _lastResortBanner.Visible = (data.LastResortActive == 1);
+
             _lastRawPacketTime = DateTime.Now;
             _lastSuccessfulUpdateTime = DateTime.Now;
 
@@ -1092,7 +1127,15 @@ namespace TeensyTool.App
             _lblSatsMaster.Text = "Master sats (GGA): " + data.SatsMaster;
             _lblSatsSlave.Text = "Slave sats (GPGGAH): " + data.SatsSlave;
 
-            int imuPct = (int)Math.Round(data.HeadingAlpha * 100.0);
+            // CAUGHT ON REVIEW: this only ever used HeadingAlpha,
+            // never RollAlpha — a genuine bug, not matching firmware's
+            // own combined dualPct calculation (v0.3.21) at all, since
+            // this value was never actually read from PDIAG's dualPct
+            // field in the first place. Python's own version of this
+            // exact calculation already averaged both alphas
+            // correctly (imu_pct = (ha+ra)/2*100) — matched here now,
+            // not just assumed identical without checking.
+            int imuPct = (int)Math.Round((data.HeadingAlpha + data.RollAlpha) / 2.0 * 100.0);
             // DualPercent är "hur mycket åt Dual-änden", medan imuPct
             // ovan är "hur mycket åt IMU-änden" — de två är varandras
             // motsats (summan alltid 100), därav 100-imuPct här.
@@ -1280,6 +1323,29 @@ namespace TeensyTool.App
                 case 2: _rbSingleImu.Checked = true; break;
                 case 3: _rbDual.Checked = true; break;
             }
+
+            // Operation tab: percentage bar + Heading/Roll Alpha entry
+            // fields — meaningless to edit in Single+IMU (GnssMode==2),
+            // since firmware now forces both alphas to exactly 1.0
+            // there regardless of what's entered (this mode runs on
+            // pure IMU via imuHandler()'s fallback branch, which never
+            // reads these two variables at all — see 020_TFF.ino's own
+            // comment at the loop() call site). C# never had Python's
+            // established "gray out at Single+IMU" mechanism for these
+            // controls specifically — added fresh here, not assumed to
+            // already exist.
+            // Operation tab: Heading/Roll Alpha entry fields —
+            // meaningless to EDIT in Single+IMU (GnssMode==2), since
+            // firmware now forces both alphas to exactly 1.0 there
+            // regardless of what's entered. The percentage bar itself
+            // (_splitBar) is deliberately NOT grayed — it's a
+            // read-only status display, and "100% Single+IMU" is the
+            // true, informative reading in this mode, not a
+            // meaningless one. Grayed the wrong thing here on first
+            // pass — caught and corrected after review.
+            bool isSingleImu = (gnssMode.Value == 2);
+            _numHeadingAlpha.Enabled = !isSingleImu;
+            _numRollAlpha.Enabled    = !isSingleImu;
         }
 
         /// <summary>

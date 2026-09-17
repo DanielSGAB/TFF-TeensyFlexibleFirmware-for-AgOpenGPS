@@ -165,6 +165,7 @@ namespace TeensyTool.Protocol
                 AutoRollAdjust       = TryInt(61),
                 RollAutoDeadband     = TryFloat(62),
                 RollAutoAlpha        = TryFloat(63),
+                LastResortActive     = TryInt(64),
             };
 
             result = data;

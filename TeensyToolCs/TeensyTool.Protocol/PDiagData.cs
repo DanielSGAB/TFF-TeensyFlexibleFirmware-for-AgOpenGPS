@@ -117,5 +117,11 @@
         public int?   AutoRollAdjust   { get; set; }
         public float? RollAutoDeadband { get; set; }
         public float? RollAutoAlpha    { get; set; }
+        // v0.3.22 — Last Resort. Set only when BOTH dual and IMU have
+        // failed simultaneously — see firmware's own comment on
+        // lastResortHandler() for the full reasoning. A DELIBERATE
+        // backup state, never expected to be active in normal
+        // operation.
+        public int?   LastResortActive { get; set; }
     }
 }

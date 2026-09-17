@@ -29,6 +29,9 @@ TFF replaces the need to hand-edit and re-upload firmware every time a setting c
 ### Sensor fusion
 Continuously blends GNSS-derived heading/roll with the IMU's own reading, weighted by live signal quality — not a fixed, one-size-fits-all ratio. Falls back gracefully to IMU-only output the moment the GNSS signal genuinely degrades, and recovers automatically when it improves.
 
+### Last Resort fallback
+If both the dual GNSS signal **and** the IMU fail at the same time — a genuinely rare, worst-case combination — TFF doesn't simply go silent. It derives a rough heading from GPS motion (course-over-ground) instead of sending no heading update at all, and forces roll to a neutral 0° rather than leaving it at a stale, potentially misleading value. This is a deliberate last resort, not a substitute for a healthy signal — accuracy is lower and it needs real movement to mean anything — but it can be the difference between limping a field pass to completion and stopping entirely. Both companion tools show a clear, hard-to-miss warning banner whenever this state is active.
+
 ### Auto-calibration
 - **Heading offset**: automatically tracks and corrects the IMU's own, otherwise-arbitrary yaw against the GNSS-derived heading, with a rate-of-change plausibility check to reject bad momentary fixes.
 - **Auto Roll Adjust**: continuously nudges the roll offset between the dual GNSS signal and the IMU to correct for slow sensor-mounting drift over time — gated on a strict RTK-fixed signal, a post-acquisition settling window, and a configurable noise deadband, so it only ever reacts to genuine, sustained drift, never momentary noise.
@@ -81,4 +84,4 @@ If a source used somewhere in this codebase is missing from this list, it's an o
 
 ## License
 
-GPLv3 the convention used by AgOpenGPS 
+GPLv3, the convention used by AgOpenGPS.
