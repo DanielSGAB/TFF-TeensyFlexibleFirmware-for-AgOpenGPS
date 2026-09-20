@@ -1,5 +1,5 @@
 /* =====================================================================
- * TFF (Teensy Flexible Firmware)  —  v0.3.23 for AgOpenGPS
+ * TFF (Teensy Flexible Firmware)  —  v0.3.28 for AgOpenGPS
  * Procedure by Daniel Nilsson, main coding by Claude AI
  * Teensy 4.1 AIO Board
  *
@@ -17,7 +17,7 @@
  *
  * PROJECT LINEAGE
  * ----------------
- * TFF v0.3.23 is built directly on top of, and reuses without modification:
+ * TFF v0.3.28 is built directly on top of, and reuses without modification:
  *
  *   UM982 Fallback Firmware v0.7 (own separate project, own version
  *   history — see that project's own files for its v0.1-v0.7 changelog)
@@ -31,7 +31,7 @@
  *              AgOpenGPS's documented 40-80ms interval for CAN
  *              steering valve messages — was previously unthrottled)
  *
- * What TFF v0.3.23 changes relative to that v0.7 base:
+ * What TFF v0.3.28 changes relative to that v0.7 base:
  *   - The UM982-specific GNSS parsing (HPR_Handler, GGAH_Handler_Raw)
  *     was moved into its own file (zzGNSS_UM982.ino) unchanged, and
  *     three new GNSS sources were added alongside it as equal
@@ -532,6 +532,85 @@
  *   every non-.ino source file) had already broken the v0.3.21 and
  *   v0.3.22 zips before this fix, unrelated to the compile error
  *   above but caught and fixed in the same round.
+ *   - v0.3.24: PANDA/Single+IMU special case fixed at the root, raised
+ *   by the person running this project rather than found internally.
+ *   HEADING_ALPHA/ROLL_ALPHA now explicitly set to 1.0 (not left at
+ *   their declared default of 0.0) when GnssMode==MODE_SINGLE_IMU —
+ *   0.0 happens to mean "pure Dual" in every other mode, the OPPOSITE
+ *   of what's true here (this mode runs on pure IMU via imuHandler()'s
+ *   fallback branch, which never reads these two variables at all).
+ *   Teensy Tool's percentage bar was showing "100% DUAL" for a mode
+ *   with no dual signal whatsoever — backwards, not just
+ *   uninformative — confirmed by tracing the actual math both tools
+ *   used. Fixed at the source (this one assignment) rather than
+ *   patching around it in every future consumer of these two
+ *   variables. Set directly at the loop() call site (an "else if"
+ *   next to the existing updateAlphaControl() guard), not inside
+ *   updateAlphaControl() itself — that function is never called at
+ *   all in this mode, so adding logic inside it would have been dead
+ *   code.
+ *   - v0.3.25: a genuine, provable sign error in Auto Roll Adjust's
+ *   own correction formula, fixed after real field testing (a report
+ *   from a tester, Brian, relayed through the person running this
+ *   project) — "+=" changed to "-=". Given rollImuDeg = roll -
+ *   (rollZeroOffset + rollAutoCorrection), the old "+=" formula was
+ *   mathematically unstable: solving its recurrence gives a growth
+ *   coefficient of (1+alpha) > 1 — positive feedback, not negative,
+ *   exponentially diverging rather than converging. This is exactly
+ *   why it was pinning against the ±30° combined clamp in real field
+ *   use ("auto just hits the ceiling") instead of settling to a
+ *   small, stable value — confirmed both by hand-deriving the
+ *   recurrence and by simulating both the old and new formula
+ *   numerically (old: diverges; new: converges to within 0.0001° of
+ *   the correct target). A field observation that enabling Invert
+ *   Roll made the correction stable, but broke the actual output
+ *   roll's real-world accuracy, was the key clue — rollInvert flips
+ *   the sign of roll EVERYWHERE it's used, which happened to cancel
+ *   out this bug for the correction math specifically, while also
+ *   flipping the genuinely correct output roll value used elsewhere.
+ *   The fix belongs in this formula's own sign, not as a workaround
+ *   via rollInvert. This bug has been present since Auto Roll
+ *   Adjust's introduction (v0.3.17) — not a recent regression, just
+ *   never exercised enough in earlier bench testing to visibly
+ *   diverge before now.
+ *   - v0.3.26: new SETROLLALIGN command — one-click "make IMU Roll
+ *   read exactly the same as Dual Roll, right now", computed and
+ *   written by firmware itself from its own freshest live
+ *   rawImuRoll/rawDualRoll (not by a companion tool from potentially
+ *   ~2s-stale PDIAG data). The formula cancels out whatever
+ *   rollZeroOffset/rollAutoCorrection already existed before the
+ *   align, verified both algebraically and by numerical simulation
+ *   across several different starting values before shipping. Also:
+ *   SETROLLZERO and SETIMUAXIS now reset rollAutoCorrection (and its
+ *   settling clock) if Auto Roll Adjust is active when they're
+ *   received — autoRollAdjust itself is deliberately left on, not
+ *   disabled, matching the stated workflow of "set a baseline, then
+ *   let auto fine-tune on top of it" — without this, the still-active
+ *   auto correction would otherwise spend the next ~10 minutes
+ *   silently pulling the result back toward its own, now-stale
+ *   target, undoing the manual change.
+ *   - v0.3.27: documentation only, no functional change. A known,
+ *   deliberately UNRESOLVED naming confusion recorded at rollInvert's
+ *   own declaration, raised by the person running this project from
+ *   a real field observation: the "Invert Roll" checkbox's default/
+ *   unchecked state actually negates the raw roll value, while
+ *   checking it leaves the raw value untouched — backwards from what
+ *   the checkbox's own name suggests. Deliberately NOT fixed yet —
+ *   changing it (renaming, flipping the default, or changing which
+ *   numeric value means what) risks silently reversing roll sign for
+ *   any tester who has already calibrated rollInvert against the
+ *   CURRENT behaviour. Needs verification against real hardware
+ *   before any actual change.
+ *   - v0.3.28: imuAxis implemented for TM171 (X/Y swap only — Z has no
+ *   meaningful equivalent, TM171 only ever sends pre-computed
+ *   roll/pitch/yaw Euler angles, never a raw quaternion the way
+ *   BNO08x does, so there's no independent third axis component to
+ *   select). Confirmed, from a real field report, that imuAxis had
+ *   NO effect at all for TM171 before this — every existing TM171
+ *   installation was already, in effect, running with imuAxis==0's
+ *   behaviour regardless of the setting shown, so this is a pure
+ *   addition, not a change to any existing, calibrated behaviour
+ *   (unlike the still-unresolved rollInvert naming question above).
  *   - v0.3.2: autosteerSetup()/EthernetStart() moved back to run early
  *     in setup(), immediately after the basic pin/parser/Serial setup
  *     — restoring their original position from every version through
@@ -2087,6 +2166,27 @@ void loop()
     // accidentally make it fire.
     if (GnssMode != MODE_SINGLE_IMU && !GnssPassthrough)
         updateAlphaControl();
+    else if (GnssMode == MODE_SINGLE_IMU)
+    {
+        // CAUGHT ON REVIEW (raised by the person running this
+        // project, not found internally): updateAlphaControl() is
+        // never called at all in this mode, so HEADING_ALPHA/
+        // ROLL_ALPHA were left at their declared default (0.0f) —
+        // which happens to be the value that means "pure Dual" in
+        // every other mode, the OPPOSITE of what's actually true here
+        // (this mode runs on pure IMU via imuHandler()'s fallback
+        // branch, which never reads these two variables at all
+        // regardless of their value). A UI showing "100% DUAL" for
+        // this mode, or "0% DUAL" — either way computed from these
+        // two variables — would be actively backwards, not just
+        // uninformative. Setting them to the truthful value (1.0 =
+        // pure IMU) here fixes this at the source, once, rather than
+        // needing every future consumer of these two variables
+        // (Teensy Tool's percentage bar today, anything else later)
+        // to separately remember to special-case this mode.
+        HEADING_ALPHA = 1.0f;
+        ROLL_ALPHA    = 1.0f;
+    }
 
     // Normal path: send PAOGI when GGA + HPR both arrived this cycle
     // This matches original: imuHandler() then BuildNmea() in loop()

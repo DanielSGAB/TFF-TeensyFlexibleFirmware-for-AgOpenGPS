@@ -34,7 +34,7 @@ If both the dual GNSS signal **and** the IMU fail at the same time — a genuine
 
 ### Auto-calibration
 - **Heading offset**: automatically tracks and corrects the IMU's own, otherwise-arbitrary yaw against the GNSS-derived heading, with a rate-of-change plausibility check to reject bad momentary fixes.
-- **Auto Roll Adjust**: continuously nudges the roll offset between the dual GNSS signal and the IMU to correct for slow sensor-mounting drift over time — gated on a strict RTK-fixed signal, a post-acquisition settling window, and a configurable noise deadband, so it only ever reacts to genuine, sustained drift, never momentary noise.
+- **Auto Roll Adjust**: continuously nudges the roll offset between the dual GNSS signal and the IMU to correct for slow sensor-mounting drift over time — gated on a strict RTK-fixed signal, a post-acquisition settling window, and a configurable noise deadband, so it only ever reacts to genuine, sustained drift, never momentary noise. A one-click "Align" option sets the exact offset needed to match IMU roll to Dual roll immediately, computed by the firmware itself rather than the companion tool, so it's never based on stale data.
 - **Keya CAN motor auto-zero**: for installations using a Keya CAN steering motor as the wheel-angle sensor (rather than a physical potentiometer), continuously establishes and maintains the motor's own "straight ahead" reference point — since the motor's encoder only measures *relative* rotation, with no built-in sense of centre at all.
 
 ### CAN bus steering

@@ -216,8 +216,37 @@ void TM171_update()
                             yawV.fBytes[2]   = tm171Data[21]; yawV.fBytes[3]   = tm171Data[22];
 
                             // --- SIGN CONVENTION (unverified — see file header) ---
-                            pitch = pitchV.fValue;
-                            roll  = rollV.fValue * (float)rollInvert;   // same rollInvert BNO08x uses
+                            // Axis selection added here (previously
+                            // imuAxis had NO effect at all for TM171 —
+                            // confirmed by a real field report,
+                            // "can't change roll axis" — a genuine,
+                            // pre-existing gap, not user error). Only
+                            // 0/1 (X/Y swap) are meaningful, unlike
+                            // BNO08x's own three cases — TM171 only
+                            // ever sends pre-computed roll/pitch/yaw
+                            // Euler angles over this protocol, never a
+                            // raw quaternion, so there's no third,
+                            // independent axis component available the
+                            // way BNO08x's dqz gives one. imuAxis==2
+                            // falls back to the same behaviour as 0
+                            // rather than silently doing something
+                            // undefined. This is a pure addition, not
+                            // a change to existing behaviour — imuAxis
+                            // never affected TM171 before this, so
+                            // every existing TM171 installation was
+                            // already, in effect, running with
+                            // imuAxis==0's behaviour regardless of
+                            // what the setting showed.
+                            if (imuAxis == 1)
+                            {
+                                roll  = pitchV.fValue * (float)rollInvert;
+                                pitch = rollV.fValue;
+                            }
+                            else
+                            {
+                                pitch = pitchV.fValue;
+                                roll  = rollV.fValue * (float)rollInvert;   // same rollInvert BNO08x uses
+                            }
 
                             yaw = yawV.fValue;
                             while (yaw <    0.0f) yaw += 360.0f;

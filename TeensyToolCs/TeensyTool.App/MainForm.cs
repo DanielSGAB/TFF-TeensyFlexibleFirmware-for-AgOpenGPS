@@ -109,7 +109,7 @@ namespace TeensyTool.App
 
         public MainForm()
         {
-            Text = "TeensyTool v0.3.26 (matching TFF firmware version)";
+            Text = "TeensyTool v0.3.28 (matching TFF firmware version)";
             // 620, inte bara "precis räcker" (bredaste panelen,
             // Steering Brand, slutar på 440px) — Windows egna
             // fönsterramar och särskilt DPI-skalning (mycket vanligt
@@ -624,6 +624,22 @@ namespace TeensyTool.App
                 SendCommand("SETROLLZERO:" + v.ToString("0.##", CultureInfo.InvariantCulture));
             page.Controls.Add(_numRollZero);
 
+            // Align — one-click "make IMU Roll read exactly the same
+            // as Dual Roll, right now", distinct from the manual Set
+            // button above (which still exists for typing in a
+            // specific, known value by hand). Sends a bare,
+            // parameterless-in-effect command; firmware computes the
+            // exact offset itself from its own, freshest live
+            // rawImuRoll/rawDualRoll — deliberately NOT computed here
+            // from PDIAG data, which could be up to ~2s stale
+            // (sendDiagnostics() runs on a 2000ms timer).
+            var btnRollAlign = new Button
+            {
+                Text = "Align", Left = 410, Top = 307, Width = 70, Height = 28
+            };
+            btnRollAlign.Click += (s, e) => SendCommand("SETROLLALIGN:1");
+            page.Controls.Add(btnRollAlign);
+
             // Auto Roll Adjust (v0.3.17/v0.3.18) — continuously nudges
             // the roll offset above for slow sensor-mounting drift.
             // NOTE: unlike Python, this tab has no established "gray
@@ -692,7 +708,23 @@ namespace TeensyTool.App
             _numImuAxis.ValueSubmitted += (s, v) => SendCommand("SETIMUAXIS:" + ((int)v));
             page.Controls.Add(_numImuAxis);
 
-            _cbRollInvert = new CheckBox { Text = "Invert Roll", Left = 20, Top = 762, Width = 200 };
+            // Note visible here specifically because the earlier gap
+            // (imuAxis having NO effect at all for TM171) only ever
+            // surfaced as a confusing field report, not a compile
+            // error or an obviously broken control — a UI note is
+            // what actually prevents a repeat of that confusion;
+            // the equivalent explanation living only in firmware's
+            // own source comments is invisible to anyone using this
+            // tool.
+            var lblAxisNote = new Label
+            {
+                Text = "Note: for TM171, only X/Y are meaningful — Z falls back to X.",
+                Left = 20, Top = 755, Width = 400, Height = 20,
+                ForeColor = System.Drawing.Color.Gray
+            };
+            page.Controls.Add(lblAxisNote);
+
+            _cbRollInvert = new CheckBox { Text = "Invert Roll", Left = 20, Top = 780, Width = 200 };
             // Matches Python's send_roll_invert() exactly: unchecked
             // = -1 (X forward, normal mounting), checked = 1 (inverted)
             // — deliberately NOT 0/1, firmware expects a signed value.

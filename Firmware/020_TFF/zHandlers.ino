@@ -169,6 +169,24 @@ const uint32_t ROLL_AUTO_SETTLE_MS = 12000;  // ~12s — midpoint of the 10-15s 
 // imuAxis:    0=X, 1=Y, 2=Z  (which axis gives lateral tilt = roll)
 // rollInvert: 1=normal, -1=inverted (flip roll sign)
 // rollDual from HPR is also adjusted by rollInvert for consistency.
+//
+// KNOWN, OPEN QUESTION (raised by the person running this project,
+// deliberately NOT acted on yet — needs verification against real
+// hardware first, not a quick code change): the checkbox is labelled
+// "Invert Roll", but its default/unchecked state (-1, called "normal"
+// here) is the one that actually negates the raw value — checking
+// the box (+1) is what leaves the raw reading untouched. That's
+// backwards from what the checkbox's own name suggests, and was the
+// root of a real, confusing field observation: mounting the X-axis
+// in the direction AGO's own documentation recommends apparently
+// requires checking "Invert Roll" to get a correct result, not
+// leaving it unchecked as the name would suggest. Any fix here
+// (renaming, flipping the checkbox's own default, or changing which
+// numeric value means what) risks silently reversing the roll sign
+// for any tester who has already calibrated rollInvert against the
+// CURRENT behaviour — do not change this without first confirming,
+// on real hardware, what the actual expected default mounting
+// convention is.
 int   imuAxis    = 0;    // 0=X, 1=Y, 2=Z
 int   rollInvert = -1;   // -1=normal X-forward (unchecked), 1=inverted (checked in monitor)
 
@@ -818,7 +836,25 @@ void updateAutoRollAdjust(float rollDualDeg, float rollImuDeg)
     if (fabsf(diff) <= rollAutoDeadband)
         return;  // within noise tolerance, no adjustment needed
 
-    rollAutoCorrection += rollAutoAlpha * diff;
+    // CAUGHT ON REVIEW: this was "+=" before, a genuine sign error —
+    // NOT a rounding/tuning issue, a real, provable instability. Given
+    // rollImuDeg = roll - (rollZeroOffset + rollAutoCorrection),
+    // increasing rollAutoCorrection with "+=" actually DECREASES
+    // rollImuDeg (it's subtracted), which INCREASES diff further next
+    // cycle — positive feedback, not negative. Solving the resulting
+    // recurrence gives a growth coefficient of (1+alpha) > 1 — an
+    // exponentially diverging correction, not a converging one. This
+    // is exactly why it was pinning against the ±30° clamp in real
+    // field testing ("auto just hits the ceiling") rather than
+    // settling to a small, stable value. Confirmed by a field report
+    // that enabling Invert Roll made the correction stable — that's
+    // rollInvert flipping the sign of roll EVERYWHERE it's used
+    // (including here), which happened to cancel out this bug for the
+    // correction math specifically — but rollInvert also flips the
+    // real, output roll value used elsewhere for actual tilt
+    // representation, breaking that instead. The fix belongs HERE, in
+    // this formula's own sign, not as a workaround via rollInvert.
+    rollAutoCorrection -= rollAutoAlpha * diff;
     // Same overall bound as the manual SETROLLZERO command
     // (-30..30°) applied to the COMBINED value, not rollAutoCorrection
     // in isolation — rollZeroOffset itself could already be close to
@@ -1667,6 +1703,19 @@ void receiveMonitorCommands()
     {
         int v = atoi(buf + 11);
         imuAxis = constrain(v, 0, 2);
+        // Same reasoning as SETROLLZERO just below in this file — a
+        // new axis means the raw roll reading jumps to a completely
+        // different physical axis's value, making any already-
+        // accumulated correction meaningless (calibrated against the
+        // OLD axis). autoRollAdjust itself stays on; only the
+        // correction and its settling clock reset, so it starts fresh
+        // against the new axis instead of fighting a now-irrelevant
+        // target for the next ~10 minutes.
+        if (autoRollAdjust)
+        {
+            rollAutoCorrection    = 0.0f;
+            rollAutoSettleStartMs = 0;
+        }
         saveAlphasToEEPROM();
     }
     else if (strncmp(buf, "SETROLLINVERT:", 14) == 0)
@@ -1721,9 +1770,55 @@ void receiveMonitorCommands()
         // Set to current BNO roll value on flat ground to zero out mounting offset.
         float v = atof(buf + 12);
         rollZeroOffset = constrain(v, -30.0f, 30.0f);
+        // CAUGHT ON REVIEW, raised by the person running this project:
+        // if Auto Roll Adjust is still active when a manual baseline
+        // change comes in, the auto correction would otherwise keep
+        // pulling the result back toward its OWN, now-stale target
+        // over the next ~10 minutes, silently undoing the manual
+        // change. autoRollAdjust itself is deliberately left ON here
+        // (not disabled) — the person's own stated workflow is
+        // "set a baseline, then let auto fine-tune on top of it" — so
+        // only the accumulated correction and its settling clock are
+        // reset, letting auto start fresh from the new baseline
+        // rather than fighting it.
+        if (autoRollAdjust)
+        {
+            rollAutoCorrection    = 0.0f;
+            rollAutoSettleStartMs = 0;
+        }
         saveAlphasToEEPROM();
         Serial.print(F("Monitor: rollZeroOffset = "));
         Serial.println(rollZeroOffset, 2);
+    }
+    else if (strncmp(buf, "SETROLLALIGN:", 13) == 0)
+    {
+        // One-click "make IMU Roll read exactly the same as Dual Roll,
+        // right now" — computes and writes the exact offset needed,
+        // regardless of whatever rollZeroOffset/rollAutoCorrection
+        // already were (the math below cancels them out completely,
+        // verified algebraically and numerically before shipping).
+        // The trailing value in "SETROLLALIGN:1" is unused — a bare,
+        // parameterless command — kept in the "SETXXX:value" shape
+        // only for consistency with every other command's parsing.
+        if (!rawDualRollValid)
+        {
+            Serial.println(F("Monitor: SETROLLALIGN ignored, no valid Dual Roll comparison available right now"));
+        }
+        else
+        {
+            // Derivation: rawImuRoll = roll_raw - (rollZeroOffset_old + rollAutoCorrection_old)
+            // Want: roll_raw - offset_new = rawDualRoll  (correction reset to 0)
+            // => offset_new = roll_raw - rawDualRoll
+            //               = rawImuRoll + (rollZeroOffset_old + rollAutoCorrection_old) - rawDualRoll
+            //               = (rollZeroOffset + rollAutoCorrection) + (rawImuRoll - rawDualRoll)
+            float newOffset = (rollZeroOffset + rollAutoCorrection) + (rawImuRoll - rawDualRoll);
+            rollZeroOffset = constrain(newOffset, -30.0f, 30.0f);
+            rollAutoCorrection    = 0.0f;
+            rollAutoSettleStartMs = 0;
+            saveAlphasToEEPROM();
+            Serial.print(F("Monitor: SETROLLALIGN -> rollZeroOffset = "));
+            Serial.println(rollZeroOffset, 2);
+        }
     }
     else if (strncmp(buf, "SETAUTOROLLADJUST:", 18) == 0)
     {
