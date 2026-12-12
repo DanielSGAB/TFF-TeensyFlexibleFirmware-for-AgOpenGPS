@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 738 424" width="738" height="424" role="img" aria-label="U-turn dual boost: the added DUAL factor is 1 with the wheels straight and falls to 1/strength at full lock left and right">
+  <style>
+    .ink { stroke:#1d2330; fill:none; stroke-width:1.6; }
+    .dash { stroke:#1d2330; fill:none; stroke-width:1.1; stroke-dasharray:5 4; }
+    .curve { stroke:#10223a; fill:none; stroke-width:2.4; stroke-linecap:round; }
+    .head { fill:#1d2330; stroke:none; }
+    text { fill:#1d2330; font:21px "Segoe UI", Calibri, Arial, sans-serif; }
+    @media (prefers-color-scheme: dark) {
+      .ink, .dash { stroke:#e7eaf0; } .curve { stroke:#9dbbff; } .head { fill:#e7eaf0; } text { fill:#e7eaf0; }
+    }
+  </style>
+  <!-- axes -->
+  <path class="ink" d="M145 330 V62"/><path class="head" d="M145 44 L137 66 L153 66 Z"/>
+  <path class="ink" d="M120 324 H578"/><path class="head" d="M600 324 L578 316 L578 332 Z"/>
+  <!-- guides -->
+  <path class="dash" d="M140 97 H400"/><path class="dash" d="M140 243 H556"/>
+  <path class="dash" d="M184 222 V350"/><path class="dash" d="M346 97 V350"/><path class="dash" d="M504 222 V350"/>
+  <!-- curve: 1 when straight, 1/strength at full lock -->
+  <path class="curve" d="M157 280 C 235 160, 290 97, 346 97 C 402 97, 458 170, 531 288"/>
+  <!-- labels -->
+  <text x="100" y="33">Add DUAL factor</text>
+  <text x="112" y="104">1</text>
+  <text x="22" y="250">1/strength</text>
+  <text x="628" y="335">WAS angle</text>
+  <text x="162" y="388">Full</text><text x="162" y="414">left</text>
+  <text x="310" y="388">Straight</text>
+  <text x="484" y="388">Full</text><text x="484" y="414">right</text>
+</svg>

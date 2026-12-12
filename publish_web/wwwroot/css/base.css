@@ -1,0 +1,121 @@
+/* base.css — colours, layout and the small components of the page (Steg 38) */
+:root { --bg:#f6f7f9; --card:#fff; --fg:#1d2330; --muted:#667085; --line:#d9dde4; --ok:#1a9d55; --bad:#c9302c; --warn:#d28a00; --accent:#2457d6; --hi:#fff3b0; }
+@media (prefers-color-scheme: dark) { :root { --bg:#14171d; --card:#1d222b; --fg:#e7eaf0; --muted:#98a2b3; --line:#323946; --ok:#3ecb7d; --bad:#ff6b66; --warn:#f2b640; --accent:#7aa2ff; --hi:#4a4210; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.4 system-ui, sans-serif; }
+#statusBar { position:sticky; top:0; z-index:2; display:flex; flex-wrap:wrap; gap:6px 16px; align-items:center; padding:10px 16px; background:var(--card); border-bottom:1px solid var(--line); }
+#statusBar .right { margin-left:auto; color:var(--muted); }
+.dot { width:12px; height:12px; border-radius:50%; background:var(--bad); display:inline-block; }
+.dot.on { background:var(--ok); } .dot.warn { background:var(--warn); }
+main { max-width:960px; margin:0 auto; padding:12px 16px 40px; display:grid; gap:12px; }
+section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; }
+h2 { margin:0; font-size:15px; }
+.cardHead { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin-bottom:8px; }
+#fieldCount { color:var(--muted); margin-left:auto; }
+input[type=text], input[type=search] { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); min-width:0; }
+#cmdBar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+#cmdInput { flex:1 1 260px; font-family:ui-monospace, monospace; }
+button { font:inherit; padding:8px 16px; border:0; border-radius:6px; background:var(--accent); color:#fff; cursor:pointer; }
+button:disabled { opacity:.45; cursor:not-allowed; }
+#cmdState { color:var(--muted); }
+#cmdState.ok { color:var(--ok); } #cmdState.bad { color:var(--bad); }
+table { width:100%; border-collapse:collapse; }
+th, td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); }
+td:last-child { font-family:ui-monospace, monospace; word-break:break-all; }
+tr.changed td { background:var(--hi); }
+#logBox { margin:8px 0 0; max-height:180px; overflow:auto; font:13px/1.4 ui-monospace, monospace; color:var(--muted); white-space:pre-wrap; }
+@media (max-width:520px) { th, td { padding:4px 4px; } }
+
+/* Steg 39: tabs and panels */
+#tabBar { display:flex; gap:4px; padding:8px 16px 0; background:var(--card); border-bottom:1px solid var(--line); overflow-x:auto; }
+#tabBar button { background:transparent; color:var(--muted); border-radius:6px 6px 0 0; padding:8px 18px; border-bottom:3px solid transparent; }
+#tabBar button.active { color:var(--fg); border-bottom-color:var(--accent); font-weight:600; }
+.tab[hidden] { display:none; }
+.tab { display:grid; gap:12px; }
+fieldset { border:0; margin:0; padding:0; min-width:0; }
+details.advbox { border:1px dashed var(--line); border-radius:8px; padding:6px 12px 10px; margin:10px 0; }
+details.advbox > summary { cursor:pointer; font-weight:600; color:var(--muted); padding:2px 0; }
+details.advbox[open] > summary { margin-bottom:8px; }
+fieldset.group { border:1px solid var(--line); border-radius:8px; padding:8px 12px 10px; }
+fieldset.group > legend { padding:0 6px; font-weight:600; }
+fieldset.group label { display:block; padding:3px 0; }
+/* Steg 73: the AIO board as boxes with a drop-down per port */
+fieldset.portbox .pins { color:var(--muted); font-size:.85em; margin:0 0 6px; }
+fieldset.portbox .selrow { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
+fieldset.portbox select { font:inherit; padding:7px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); min-width:0; max-width:100%; }
+fieldset.portbox select.pending { border-color:var(--warn); box-shadow:0 0 0 1px var(--warn); }
+fieldset.portbox.off { opacity:.6; }
+fieldset.portbox select.bad { border-color:var(--bad, #c0392b); }
+fieldset.portbox .line { margin:6px 0 0; font-size:.85em; }
+#aioBoard .groups { grid-template-columns:repeat(auto-fit, minmax(235px, 1fr)); }
+fieldset.portbox select { width:100%; }
+fieldset.portbox .selrow { flex-direction:column; align-items:flex-start; }
+label.dim { color:var(--muted); }
+.groups { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; }
+.line { margin:4px 0; }
+.line.warn { color:var(--warn); } .line.bad { color:var(--bad); } .line.muted, .muted { color:var(--muted); }
+.banner { padding:8px 12px; border-radius:6px; background:var(--hi); }
+.num { margin:10px 0; }
+.numName { font-weight:600; margin-bottom:4px; }
+.numRow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.numRow .cur { min-width:130px; color:var(--muted); }
+.numRow input { width:90px; font-family:ui-monospace, monospace; }
+input.pending { background:var(--hi); }
+.err { color:var(--bad); min-height:1em; }
+.btnRow { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+button.secondary { background:var(--line); color:var(--fg); }
+.live { display:flex; flex-wrap:wrap; gap:6px 28px; font-family:ui-monospace, monospace; }
+section h3 { margin:0 0 6px; font-size:14px; }
+
+/* Steg 40 */
+#lastResort { background:#8b0000; color:#fff; font-weight:700; text-align:center; padding:10px 16px; }
+#lastResort[hidden] { display:none; }
+.line.ok, .ok { color:var(--ok); } .strong { font-weight:600; }
+.bigB { font:700 20px ui-monospace, monospace; }
+.diagram { max-width:420px; width:100%; height:auto; border:1px solid var(--line); border-radius:6px; }
+.num.dim { opacity:.5; }
+.splitBar { max-width:420px; }
+.splitText { text-align:center; font-weight:600; }
+.splitTrack { position:relative; height:14px; background:var(--line); margin:4px 0; }
+.splitFill { position:absolute; top:0; bottom:0; background:#3cb371; }
+.splitMid { position:absolute; left:50%; top:0; bottom:0; width:2px; background:var(--muted); }
+.splitLabels { display:flex; justify-content:space-between; }
+/* Steg 42 */
+button.fix { background:#b8860b; margin:4px 0; }
+button.fix[hidden], #tabBar button[hidden] { display:none; }
+.pre { white-space:pre-wrap; }
+/* Steg 43 */
+table.can { border-collapse:collapse; width:100%; font-size:13px; }
+table.can th, table.can td { border:1px solid var(--line); padding:3px 6px; text-align:left; }
+table.can tr.chg { color:#b22222; font-weight:700; } table.can tr.stored { background:rgba(60,179,113,.2); }
+table.can tr.sel { outline:2px solid var(--accent); } table.can tbody tr { cursor:pointer; }
+.tableWrap { max-height:480px; overflow:auto; } .tableWrap.short { max-height:140px; }
+.mono { font-family:ui-monospace, monospace; } select.wide { max-width:100%; }
+/* Steg 44 */
+.viewBox { max-height:420px; overflow:auto; border:1px solid var(--line); border-radius:6px; padding:8px; font-size:13px; }
+table.sum td { vertical-align:top; padding:2px 8px 2px 0; border-bottom:1px solid var(--line); }
+table.sum td:first-child { width:30%; } table.sum td:nth-child(2) { width:22%; font-weight:600; }
+table.sum td:last-child { font-family:inherit; word-break:normal; }
+.line.inProfile { color:var(--accent); } .line.strong { margin-top:10px; }
+input.grey { color:#8a8a8a; }
+/* Steg 46: number pad */
+#kpOverlay { position:fixed; inset:0; background:rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; z-index:50; }
+#kpOverlay[hidden] { display:none; }
+.kpBox { background:var(--card); color:var(--fg); border-radius:12px; padding:14px; width:min(94vw, 400px); box-shadow:0 8px 30px rgba(0,0,0,.4); }
+.kpDisp { font-size:34px; font-weight:700; text-align:right; border:1px solid var(--line); border-radius:8px; padding:8px 12px; min-height:56px; overflow-wrap:anywhere; }
+.kpRange { display:flex; justify-content:space-between; font-size:14px; color:var(--muted); margin:6px 2px 10px; }
+.kpRange .bad { color:var(--bad); font-weight:600; }
+.kpGrid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.kpKey { font-size:26px; padding:0; height:min(15vw, 66px); min-height:54px; background:var(--line); color:var(--fg); }
+.kpKey.kpOk { background:var(--ok); color:#fff; } .kpKey.kpCancel { background:var(--bad); color:#fff; font-size:20px; }
+#kpLabel { font-size:13px; cursor:pointer; margin-right:12px; }
+/* Steg 54: Receiver tab */
+pre.rxlog { height: 14em; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; white-space: pre-wrap; word-break: break-all; }
+pre.rxlog .bad { color: var(--bad); } pre.rxlog .muted { color: var(--muted); } pre.rxlog .strong { font-weight: 600; }
+/* Steg 67: "needs a restart of the Teensy" tag next to a setting */
+.reboot { color: var(--warn); font-size: .85em; margin-left: .6em; white-space: nowrap; font-weight: 600; }
+#stFw { font-size:.85em; color:var(--muted); } #stFw.warn { color:var(--warn); }
+
+/* Steg 94: the lamp on the CAN tab (grey = off, green = the tractor's engage button is pressed) */
+.lamp { display:inline-block; width:16px; height:16px; border-radius:50%; background:#9aa0a6; border:1px solid #6b7075; vertical-align:-3px; }
+.lamp.on { background:#1fb141; border-color:#13802c; box-shadow:0 0 6px 2px rgba(31,177,65,.7); }

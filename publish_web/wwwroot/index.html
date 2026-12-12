@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeensyTool</title>
+<link rel="stylesheet" href="/css/base.css">
+</head>
+<body>
+<!-- Contents: status bar, tabs (Overview = command bar + field table + event log; IMU; AIO; DUAL/IMU fusion; Temporary). Scripts load in the order below
+     (classic scripts, one global scope, no modules, as in AgOpenWeb's wwwroot). -->
+<header id="statusBar">
+  <span id="dot" class="dot off" title="Receiving $PDIAG?"></span>
+  <strong>TeensyTool</strong>
+  <span id="stVer" title="Version of this TeensyTool and the firmware it is made for"></span>
+  <span id="stConn">waiting for the Teensy…</span>
+  <span id="stIp"></span>
+  <span id="stFw" title="Which firmware the Teensy reports (field 228 of $PDIAG, from kin42)"></span>
+  <span id="stAge"></span>
+  <span id="stCount"></span>
+  <label id="kpLabel" class="right" title="Touch keypad: tapping a number field opens a large number pad (like the Windows app)"><input type="checkbox" id="kpToggle" checked> Keypad</label>
+  <span id="stWs">page: connecting…</span>
+</header>
+
+<div id="lastResort" hidden>⚠ LAST RESORT ACTIVE — Dual AND IMU both failed. Roll = 0, heading from GPS motion only (needs movement). Fix the IMU/dual signal as soon as possible.</div>
+
+<nav id="tabBar">
+  <button type="button" data-tab="files">Files</button>
+  <button type="button" data-tab="vehicle">Vehicle</button>
+  <button type="button" data-tab="aio">AIO</button>
+  <button type="button" data-tab="imu">IMU</button>
+  <button type="button" data-tab="tm171" hidden>TM171</button>
+  <button type="button" data-tab="incwas" hidden>Incremental WAS</button>
+  <button type="button" data-tab="can" hidden>CAN</button>
+  <button type="button" data-tab="wasdet" hidden>WAS disengage</button>
+  <button type="button" data-tab="keya">Keya</button>
+  <button type="button" data-tab="fusion">DUAL/IMU fusion</button>
+  <button type="button" data-tab="receiver">Receiver</button>
+  <button type="button" data-tab="temp">Temporary</button>
+</nav>
+
+<main>
+  <div class="tab" id="tab-imu" hidden></div>
+  <div class="tab" id="tab-tm171" hidden></div>
+  <div class="tab" id="tab-aio" hidden></div>
+  <div class="tab" id="tab-vehicle" hidden></div>
+  <div class="tab" id="tab-keya" hidden></div>
+  <div class="tab" id="tab-can" hidden></div>
+  <div class="tab" id="tab-wasdet" hidden></div>
+  <div class="tab" id="tab-incwas" hidden></div>
+  <div class="tab" id="tab-fusion" hidden></div>
+  <div class="tab" id="tab-receiver" hidden></div>
+  <div class="tab" id="tab-files" hidden></div>
+  <div class="tab" id="tab-temp" hidden>
+  <div id="tempExtras">
+  <section id="cmdBar">
+    <input id="cmdInput" type="text" placeholder="COMMAND or COMMAND:value  (e.g. SETROLLZERO:0.5)" autocomplete="off" spellcheck="false">
+    <button id="cmdSend" type="button">Send</button>
+    <span id="cmdState"></span>
+  </section>
+
+  <section id="fieldsCard">
+    <div class="cardHead">
+      <h2>$PDIAG fields</h2>
+      <input id="fieldFilter" type="search" placeholder="filter…" autocomplete="off">
+      <span id="fieldCount"></span>
+    </div>
+    <table id="fieldTable"><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody id="fieldBody"></tbody></table>
+  </section>
+
+  <section id="logCard">
+    <h2>Events</h2>
+    <pre id="logBox"></pre>
+  </section>
+  </div>
+  </div>
+</main>
+
+<script src="/js/transport.js"></script>
+<script src="/js/core.js"></script>
+<script src="/js/status-bar.js"></script>
+<script src="/js/fields-table.js"></script>
+<script src="/js/commands.js"></script>
+<script src="/js/ui.js"></script>
+<script src="/js/panel-imu.js"></script>
+<script src="/js/panel-aio.js"></script>
+<script src="/js/panel-vehicle.js"></script>
+<script src="/js/panel-keya.js"></script>
+<script src="/js/panel-can.js"></script>
+<script src="/js/panel-incwas.js"></script>
+<script src="/js/panel-diag.js"></script>
+<script src="/js/panel-fusion.js"></script>
+<script src="/js/attitude-log.js"></script>
+<script src="/js/panel-receiver.js"></script>
+<script src="/js/panel-tm171.js"></script>
+<script src="/js/panel-wasdet.js"></script>
+<script src="/js/panel-summary.js"></script>
+<script src="/js/panel-temp.js"></script>
+<script src="/js/tabs.js"></script>
+<script src="/js/frame.js"></script>
+</body>
+</html>
